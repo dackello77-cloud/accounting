@@ -1,10 +1,12 @@
 // Potraživanja: računi za plaćanje (kompanija, broj, iznos) sa uplatama iz transakcija.
 // Otvorene = neplaćene i delimično plaćene; Realizovane = plaćene (uplaćeno >= iznos).
 import * as api from "./api.js";
-import { escapeHtml, formatMoney, formatDate, errorMessage, showModal, hideModal, bindAmountInput } from "./util.js";
+import { escapeHtml, formatMoney, formatDate, errorMessage, showModal, hideModal, bindAmountInput, todayIso } from "./util.js";
 import { fillClaimPartners, readClaim, receiptDisplayName } from "./receipts.js";
 import { openViewer } from "./viewer.js";
 import { loadDashboard } from "./dashboard.js";
+import { htmlToPdfBlob } from "./pdf.js";
+import { LOGO_URL } from "./logo.js";
 
 const $ = (id) => document.getElementById(id);
 const STATUS_LABELS = { neplacena: "Neplaćena", delimicno: "Delimično plaćena", placena: "Plaćena" };
@@ -106,6 +108,50 @@ async function togglePayments(i, button){
               + `</tbody><tfoot><tr><td>Ukupno plaćeno</td><td class="num">${formatMoney(r.paid)}</td><td>Preostalo: ${formatMoney(r.remaining)} RSD</td></tr></tfoot></table>`;
     }catch(error){
         detail.firstElementChild.textContent = errorMessage(error, "Greška pri učitavanju uplata.");
+    }
+}
+
+// ---------- PDF: trenutni tab i filter kompanije ----------
+
+function buildPdfHtml(){
+    const select = $("receivablesCompany");
+    const companyName = select.value ? select.options[select.selectedIndex].text : "Sve kompanije";
+    const title = tab === "open" ? "Potraživanja" : "Realizovane fakture";
+    const rows = shown.map(r => `<tr><td>${escapeHtml(r.partner_name)}</td><td>${escapeHtml(r.invoice_number)}</td>`
+        + `<td class="num">${formatMoney(r.amount)}</td><td class="num">${formatMoney(r.paid)}</td>`
+        + `<td class="num">${formatMoney(r.remaining)}</td><td>${escapeHtml(STATUS_LABELS[r.status] || r.status)}</td>`
+        + `<td>${escapeHtml(formatDate(r.last_payment))}</td></tr>`).join("");
+    const sum = (key) => shown.reduce((s, r) => s + Number(r[key] || 0), 0);
+    return `<html><head><meta charset="UTF-8"><title>${title}</title><style>body{font-family:Arial,sans-serif;padding:20px;color:#111}.header{display:flex;align-items:center;justify-content:space-between;border-bottom:2px solid #111;padding-bottom:12px;margin-bottom:18px}.logo{width:140px}h1{margin:0;font-size:24px}.info{margin-bottom:14px;font-size:13px}table{width:100%;border-collapse:collapse}th,td{border:1px solid #999;padding:6px 8px;text-align:left;font-size:12px}th{background:#f1f5f9}.num{text-align:right;white-space:nowrap}tfoot td{font-weight:bold;background:#f8fafc}tr{page-break-inside:avoid}.footer{margin-top:30px;font-size:11px;color:#555;text-align:center}</style></head><body>`
+        + `<div class="header"><div><h1>${title}</h1><div>M&M Safety Accounting</div></div><img src="${LOGO_URL}" class="logo"></div>`
+        + `<div class="info"><strong>Kompanija:</strong> ${escapeHtml(companyName)}<br><strong>Datum:</strong> ${escapeHtml(formatDate(todayIso()))}<br><strong>Broj faktura:</strong> ${shown.length}</div>`
+        + `<table><thead><tr><th>Kompanija</th><th>Broj fakture</th><th class="num">Iznos</th><th class="num">Plaćeno</th><th class="num">Preostalo</th><th>Status</th><th>Poslednja uplata</th></tr></thead>`
+        + `<tbody>${rows || `<tr><td colspan="7">Nema podataka</td></tr>`}</tbody>`
+        + `<tfoot><tr><td colspan="2">Ukupno (RSD)</td><td class="num">${formatMoney(sum("amount"))}</td><td class="num">${formatMoney(sum("paid"))}</td><td class="num">${formatMoney(sum("remaining"))}</td><td colspan="2"></td></tr></tfoot></table>`
+        + `<div class="footer">Dokument generisan iz M&M Safety Accounting aplikacije</div></body></html>`;
+}
+
+export async function downloadReceivablesPdf(){
+    const button = $("receivablesPdfBtn");
+    const label = button.textContent;
+    button.disabled = true;
+    button.textContent = "Pravim PDF...";
+    try{
+        const blob = await htmlToPdfBlob(buildPdfHtml(), { orientation: "landscape", margin: 8 });
+        const select = $("receivablesCompany");
+        const company = select.value ? "_" + select.options[select.selectedIndex].text.replace(/[^\p{L}\p{N}]+/gu, "_") : "";
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(blob);
+        a.download = `${tab === "open" ? "Potrazivanja" : "Realizovane_fakture"}${company}_${todayIso()}.pdf`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+    }catch(error){
+        alert(errorMessage(error, "Greška pri pravljenju PDF-a."));
+    }finally{
+        button.disabled = false;
+        button.textContent = label;
     }
 }
 

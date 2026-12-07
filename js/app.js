@@ -117,6 +117,7 @@ Object.assign(window, {
     closeReceivablesModal: receivables.closeReceivablesModal,
     showReceivablesTab: receivables.showReceivablesTab,
     renderReceivables: receivables.render,
+    downloadReceivablesPdf: receivables.downloadReceivablesPdf,
     closeClaimModal: receivables.closeClaimModal,
     saveClaim: receivables.saveClaim,
     openDocumentsModal: documents.openDocumentsModal,
